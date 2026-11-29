@@ -319,32 +319,71 @@ foreach v of local outcomes {
 }
 
 ********************************************************************************
-* 			Tables 1a-1c: OLS and IV estimates, one table per outcome		   *
+* 	Table 1: OLS and IV estimates, all outcomes in one table				   *
+* 	(rows = specifications, columns = outcomes; like Table 5 in Clemens, Hoxie & Veuger 2025)
 ********************************************************************************
 
+** Rearrange the stored results so each specification is a row block and each outcome is a column: R_s<spec>_<stat><outcome column>
+** Specs: 1 = OLS no FE, 2 = OLS program + year FE, 3 = IV pooled instrument, 4 = IV annual instrument
+local j = 0
 foreach v of local outcomes {
-	file open tab using "$analysisoutput/tables/iv_`v'.tex", write replace
-	file write tab "\begin{table}[htbp]" _n "\centering" _n
-	file write tab "\label{tab:iv_`v'}" _n
-	file write tab "\begin{tabular}{l*{4}{c}}" _n "\toprule" _n
-	** Dependent variable as a header across all four columns
-	file write tab " & \multicolumn{4}{c}{`dv_`v''} \\" _n
-	file write tab "\cmidrule(lr){2-5}" _n
-	file write tab " & OLS & OLS & IV & IV \\" _n
-	file write tab " &  &  & Pooled instrument & Annual instrument \\" _n
-	file write tab " & (1) & (2) & (3) & (4) \\" _n "\midrule" _n
-
-	texrow tab "Change in log state funding" `v'_b 4
-	texrow tab "" `v'_se 4
-	texrow tab "First-stage F-statistic" `v'_f 4
-	texrow tab "R\textsuperscript{2}" `v'_r2 4
-	texrow tab "Program fixed effects" `v'_pfe 4
-	texrow tab "Year fixed effects" `v'_yfe 4
-	texrow tab "Observations" `v'_n 4
-
-	file write tab "\bottomrule" _n "\end{tabular}" _n "\end{table}" _n
-	file close tab
+	local ++j
+	forvalues s = 1/4 {
+		foreach k in b se f r2 n {
+			global R_s`s'_`k'`j' "${R_`v'_`k'`s'}"
+		}
+	}
 }
+
+file open tab using "$analysisoutput/tables/iv_all_outcomes.tex", write replace
+file write tab "\begin{table}[htbp]" _n "\centering" _n
+file write tab "\label{tab:iv_all_outcomes}" _n
+file write tab "\begin{tabular}{l*{$NOUT}{c}}" _n "\toprule" _n
+** Dependent variables as a header across all columns; each column is one outcome
+file write tab " & \multicolumn{$NOUT}{c}{Change since 2021 in:} \\" _n
+file write tab "\cmidrule(lr){2-`=$NOUT+1'}" _n
+
+** Outcome names on two lines, then Panel A's label on the same row as the column numbers (as in Clemens, Hoxie & Veuger Table 5)
+local r1 ""
+local r2 ""
+local r3 "\textit{Panel A: OLS}"
+forvalues j = 1/$NOUT {
+	local r1 "`r1' & ${H1_`j'}"
+	local r2 "`r2' & ${H2_`j'}"
+	local r3 "`r3' & (`j')"
+}
+file write tab "`r1' \\" _n "`r2' \\" _n "`r3' \\" _n "\midrule" _n
+
+texrow tab "\(\Delta\) log state funding" s1_b $NOUT
+texrow tab "" s1_se $NOUT
+texrow tab "R\textsuperscript{2}" s1_r2 $NOUT
+texrow tab "Observations" s1_n $NOUT
+file write tab "\addlinespace" _n
+
+file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel B: OLS + program and year fixed effects}} \\" _n "\midrule" _n
+texrow tab "\(\Delta\) log state funding" s2_b $NOUT
+texrow tab "" s2_se $NOUT
+texrow tab "R\textsuperscript{2}" s2_r2 $NOUT
+texrow tab "Observations" s2_n $NOUT
+file write tab "\addlinespace" _n
+
+file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel C: Pooled instrument + year fixed effects}} \\" _n "\midrule" _n
+texrow tab "\(\Delta\) log state funding" s3_b $NOUT
+texrow tab "" s3_se $NOUT
+texrow tab "First-stage F-statistic" s3_f $NOUT
+texrow tab "R\textsuperscript{2}" s3_r2 $NOUT
+texrow tab "Observations" s3_n $NOUT
+file write tab "\addlinespace" _n
+
+file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel D: Annual instrument + year fixed effects}} \\" _n "\midrule" _n
+texrow tab "\(\Delta\) log state funding" s4_b $NOUT
+texrow tab "" s4_se $NOUT
+texrow tab "First-stage F-statistic" s4_f $NOUT
+texrow tab "R\textsuperscript{2}" s4_r2 $NOUT
+texrow tab "Observations" s4_n $NOUT
+
+file write tab "\bottomrule" _n "\end{tabular}" _n "\end{table}" _n
+file close tab
 
 ********************************************************************************
 * 				Table 2: First stages of the two IV specs					   *

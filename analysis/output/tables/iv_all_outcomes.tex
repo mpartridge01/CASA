@@ -1,0 +1,41 @@
+\begin{table}[htbp]
+\centering
+\label{tab:iv_all_outcomes}
+\begin{tabular}{l*{3}{c}}
+\toprule
+ & \multicolumn{3}{c}{Change since 2021 in:} \\
+\cmidrule(lr){2-4}
+ & Median length & Placement & Permanency \\
+ & of stay & stability & within 12 months \\
+\textit{Panel A: OLS} & (1) & (2) & (3) \\
+\midrule
+\(\Delta\) log state funding & -14.800 & -0.188 & 0.114 \\
+ & (26.936) & (0.198) & (1.501) \\
+R\textsuperscript{2} & 0.006 & 0.011 & 0.000 \\
+Observations & 123 & 114 & 107 \\
+\addlinespace
+\multicolumn{4}{l}{\textit{Panel B: OLS + program and year fixed effects}} \\
+\midrule
+\(\Delta\) log state funding & -26.747 & -0.114 & 1.721 \\
+ & (44.137) & (0.241) & (1.857) \\
+R\textsuperscript{2} & 0.689 & 0.553 & 0.807 \\
+Observations & 123 & 114 & 104 \\
+\addlinespace
+\multicolumn{4}{l}{\textit{Panel C: Pooled instrument + year fixed effects}} \\
+\midrule
+\(\Delta\) log state funding & 110.977 & 0.061 & -3.754 \\
+ & (108.149) & (0.585) & (2.646) \\
+First-stage F-statistic & 12.27 & 15.02 & 7.96 \\
+R\textsuperscript{2} & -0.398 & -0.008 & -0.073 \\
+Observations & 123 & 114 & 107 \\
+\addlinespace
+\multicolumn{4}{l}{\textit{Panel D: Annual instrument + year fixed effects}} \\
+\midrule
+\(\Delta\) log state funding & 5.293 & -0.363\textsuperscript{*} & -4.339\textsuperscript{*} \\
+ & (39.167) & (0.195) & (2.153) \\
+First-stage F-statistic & 111.35 & 128.60 & 73.53 \\
+R\textsuperscript{2} & -0.005 & 0.001 & -0.096 \\
+Observations & 126 & 114 & 107 \\
+\bottomrule
+\end{tabular}
+\end{table}
