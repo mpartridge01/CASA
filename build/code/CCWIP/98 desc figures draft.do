@@ -84,10 +84,11 @@ bys year: egen supp_avg = mean(ca_casa_supplemental)
 
 * --- Plot ----------------------------------------------------
 twoway ///
-    (line idx_mlos_total_mu year, lcolor(blue)    lwidth(medthick) lpattern(solid))     ///
-    (line idx_place_stability_mu year, lcolor(cranberry)  lwidth(medthick) lpattern(dash))      ///
-    (line idx_permanence_12m_mu year, lcolor(dkgreen) lwidth(medthick) lpattern(shortdash)) ///
+    (line idx_mlos_total_mu year if year <=2024, lcolor(blue)    lwidth(medthick) lpattern(solid))     ///
+    (line idx_place_stability_mu year if year <=2024, lcolor(cranberry)  lwidth(medthick) lpattern(dash))      ///
+    (line idx_permanence_12m_mu year if year <=2024, lcolor(dkgreen) lwidth(medthick) lpattern(shortdash)) ///
     , ///
+    xline(2022, lcolor(black) lwidth(medium) lpattern(longdash_dot)) ///
     title("Outcomes over Time", size(large) color(black)) ///
     xtitle("Year", size(medlarge)) ///
     ytitle("Index (`base' = 100)", size(medlarge)) ///
@@ -101,13 +102,13 @@ twoway ///
     name(fig_timeseries, replace)
 	
 	** Notes: Each series is expressed relative to its 2019 value.
-	graph export "$onedrive/graphs/outcomes_overtime.png", width(2400) replace
+	graph export "$analysisoutput/figures/outcomes_overtime.png", width(2400) replace
 
 
 twoway ///
-    (line fund_avg year, lcolor(blue)    lwidth(medthick) lpattern(solid))     ///
-    (line baseline_avg year, lcolor(cranberry)  lwidth(medthick) lpattern(dash))      ///
-    (line supp_avg year, lcolor(dkgreen) lwidth(medthick) lpattern(shortdash)) ///
+    (line fund_avg year if year <=2024, lcolor(blue)    lwidth(medthick) lpattern(solid))     ///
+    (line baseline_avg year if year <=2024, lcolor(cranberry)  lwidth(medthick) lpattern(dash))      ///
+    (line supp_avg year if year <=2024, lcolor(dkgreen) lwidth(medthick) lpattern(shortdash)) ///
     , ///
     title("Funding over Time", size(large) color(black)) ///
     xtitle("Year", size(medlarge)) ///
@@ -122,14 +123,14 @@ twoway ///
     name(fig_timeseries, replace)
 	
 	** Notes: Each series is expressed relative to its 2019 value.
-	graph export "$onedrive/graphs/funding_overtime.png", width(2400) replace
+	graph export "$analysisoutput/figures/funding_overtime.png", width(2400) replace
 
 
-graph bar (mean) baseline_avg supp_avg, ///
+graph bar (mean) baseline_avg supp_avg if year <= 2024, ///
     over(year, label(labsize(medium) angle(45))) ///
     stack ///
-    bar(1, fcolor(navy)    lcolor(white) lwidth(vthin)) ///
-    bar(2, fcolor(cranberry)  lcolor(white) lwidth(vthin)) ///
+    bar(1, fcolor(gs4)  lcolor(black) lwidth(thin)) ///
+    bar(2, fcolor(gs13) lcolor(black) lwidth(thin)) ///
     title("Funding over Time", size(large) color(black)) ///
     b1title("Year", size(medlarge)) ///
     ytitle("USD ($), thousands", size(medlarge)) ///
@@ -141,4 +142,4 @@ graph bar (mean) baseline_avg supp_avg, ///
     xsize(8) ysize(5) ///
     name(fig_stacked, replace)
 
-graph export "$onedrive/graphs/funding_stacked.png", width(2400) replace
+graph export "$analysisoutput/figures/funding_stacked.png", width(2400) replace
