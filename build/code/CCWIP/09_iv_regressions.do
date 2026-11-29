@@ -331,7 +331,7 @@ foreach v of local outcomes {
 	file write tab " & \multicolumn{4}{c}{`dv_`v''} \\" _n
 	file write tab "\cmidrule(lr){2-5}" _n
 	file write tab " & OLS & OLS & IV & IV \\" _n
-	file write tab " &  &  & One instrument & One instrument per year \\" _n
+	file write tab " &  &  & Pooled instrument & Annual instrument \\" _n
 	file write tab " & (1) & (2) & (3) & (4) \\" _n "\midrule" _n
 
 	texrow tab "Change in log state funding" `v'_b 4
@@ -359,7 +359,7 @@ file write tab " & \multicolumn{$NOUT}{c}{Change in log state funding since 2021
 file write tab "\cmidrule(lr){2-`=$NOUT+1'}" _n
 texhead tab "Sample:"
 
-file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel A. One instrument}} \\" _n
+file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel A. Pooled instrument}} \\" _n
 texrow tab "Predicted change in log funding" fsA_b $NOUT
 texrow tab "" fsA_se $NOUT
 texrow tab "F-statistic on instrument" fsA_f $NOUT
@@ -371,7 +371,7 @@ texrow tab "Year fixed effects" fsA_yfe $NOUT
 texrow tab "Observations" fsA_n $NOUT
 file write tab "\midrule" _n
 
-file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel B. One instrument per year}} \\" _n
+file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel B. Annual instrument}} \\" _n
 foreach t in 2022 2023 2024 {
 	texrow tab "Predicted change in log funding \(\times\) `t'" fsB_b`t'_ $NOUT
 	texrow tab "" fsB_se`t'_ $NOUT
