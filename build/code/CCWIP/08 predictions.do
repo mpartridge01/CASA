@@ -199,17 +199,12 @@ foreach t in 2022 2023 2024 {
 	
 	
 ********************************************************************************
-// 			NEW: TABLE OF PREDICTION R2 (no title)
+// 			TABLE OF PREDICTION R2 
 ********************************************************************************
 ** Out-of-sample R2 of each elastic net prediction of log state funding (each program predicted by a model fit on the other folds)
 
-local tabtitle "Out-of-sample R\textsuperscript{2}: log funding"
-
-
 file open tab using "$analysisoutput/tables/pred_r2_ln_fund.tex", write replace
 file write tab "\begin{table}[htbp]" _n "\centering" _n
-file write tab "\caption{`tabtitle'}" _n
-file write tab "\label{tab:pred_r2}" _n
 file write tab "\begin{tabular}{lcc}" _n "\toprule" _n
 file write tab " & Out-of-sample R\textsuperscript{2} & Observations \\" _n
 file write tab " & (1) & (2) \\" _n "\midrule" _n
@@ -225,15 +220,16 @@ file write tab "\bottomrule" _n "\end{tabular}" _n "\end{table}" _n
 file close tab
  
 
-
 	
 ********************************************************************************
-// 			Making vars into per child levels
+// 			Funding in levels per child in care in 2021
 ********************************************************************************
+** F0_X0, F1_X0_pool and F1_X0 are the log predictions converted back to dollars (exp of the prediction times the smearing factor, above).
+** Divide them, and actual funding, by the number of children in care in 2021 (b_in_care, made above). The denominator is fixed at 2021 so caseload changes don't enter.
 
 foreach v in total_fund F0_act F1_X0_pool F0_X0 F1_X0 {
-	gen `v'_pc = `v' / in_care
+	gen double `v'_pc0 = `v' / b_in_care
 }
 
 
-save "$onedrive/data/clean_data/instr_reg.dta", replace 
+save "$onedrive/data/clean_data/instr_reg.dta", replace
