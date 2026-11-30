@@ -25,7 +25,7 @@ merge m:1 program_name using "$cleandata/program_controls.dta", assert(match) no
 
 
 local base 2021                    // pre-period year
-local mlos_log 0                   // 1 = median length of stay in logs, 0 = in levels (updates the outcome and the table labels)
+local mlos_log 1                   // 1 = median length of stay in logs, 0 = in levels (updates the outcome and the table labels)
 
 ** Outcomes (in levels; differenced from 2021 below), with names for the table headers
 local outcomes "mlos_total place_stability permanence_12m"
@@ -51,10 +51,15 @@ if `mlos_log' {
 	local dv_mlos_total "Change in log median length of stay"
 }
 
-** Funding is in logs: treatment and instrument are changes in log funding since 2021 (log points, roughly the percent change).
-** Coefficients are the change in the outcome (in its own units) for a 1 log-point increase in state funding; for a 10% increase multiply by about 0.095.
-** No per-child scaling or dividing by 1,000: with a fixed 2021 denominator, ln(F_t/c) - ln(F_2021/c) = ln(F_t) - ln(F_2021), so both cancel in log changes.
-** With mlos_log = 1, the median length of stay coefficient is an elasticity: the percent change in median length of stay for a 1 percent increase in state funding.
+** Two versions of funding, each with its own tables (see the loop over unit below):
+**   log: treatment and instrument are changes in log state funding since 2021 (log points, roughly the percent change).
+**        Coefficients are the change in the outcome for a 1 log-point increase in funding; for a 10% increase multiply by about 0.095.
+**        The smearing factors from 08 are constant shifts in logs, absorbed by the year fixed effects.
+**   pc:  treatment and instrument are changes in state funding per child in care in 2021, in thousands of dollars (levels, not logs).
+**        The denominator is fixed at 2021, so caseload changes don't enter. Coefficients are the change in the outcome for one thousand dollars more per child.
+**        Predictions are 08's log predictions converted to dollars (exp times the smearing factor) and divided by 2021 children in care (*_pc0 from 08).
+** With mlos_log = 1, the median length of stay coefficient in the log version is an elasticity.
+
 
 ** Fixed effects and controls
 ** Everything is a change from 2021, so the program fixed effect is already differenced out (like Dahl & Lochner's d02 variables). Only year effects are needed.
@@ -67,57 +72,6 @@ local samp "has_program & inrange(year, 2022, 2024)" // Supplemental years only:
 ** Weak-instrument benchmark: Montiel Olea-Pflueger effective F (weakivtest), robust to clustering, compared with its critical value for a 5% test with at most 10% bias (tau = 10%).
 
 xtset prog_id year
-
-********************************************************************************
-* 						Treatment, instrument and outcome				       *
-********************************************************************************
-
-** Treatment: change in log state funding since 2021 = ln(funding this year) - ln(funding in 2021). F0_act = actual 2021 funding (from 08). Exactly 0 in 2021.
-gen double dlnfund = ln(total_fund) - ln(F0_act)
-
-** Instrument: change in log funding due to the formula change = ln F1(X0) - ln F0(X0), both formulas at 2021 characteristics (from 08)
-**   Pooled model (one formula for 2022-2024): F1_X0_pool. The smearing factor from 08 is a constant shift in logs and is absorbed by the year fixed effects.
-gen double zln = ln(F1_X0_pool) - ln(F0_X0)
-**   Year-by-year models (a formula for each year): F1_X0
-gen double zln_yr = ln(F1_X0) - ln(F0_X0)
-**   Averaged annual instrument: average of the three year-by-year predictions, ln F_t(X0) for t = 2022-2024 (each from its own model), minus ln F0(X0). One value per program, the same in every year.
-**   The year-specific smearing factors from 08 average to a constant shift in logs, absorbed by the year fixed effects.
-bysort prog_id: egen double lnF1_bar = mean(cond(inrange(year, 2022, 2024), ln(F1_X0), .))
-gen double zln_avg = lnF1_bar - ln(F0_X0)
-
-local d        "dlnfund"
-local z_pooled "zln"
-local z_avg    "zln_avg"
-
-** Outcomes: change since 2021, to match the treatment and instrument
-** With mlos_log = 1, median length of stay is logged first, so dy_mlos_total = ln(mlos_total) - ln(mlos_total in 2021)
-foreach v of local outcomes {
-	local yv "`v'"
-	if `mlos_log' & "`v'" == "mlos_total" {
-		gen double ln_mlos_total = ln(mlos_total)
-		local yv "ln_mlos_total"
-	}
-	bysort prog_id: egen double y0_`v' = max(cond(year == `base', `yv', .))
-	gen double dy_`v' = `yv' - y0_`v'
-}
-
-** Year-specific endogenous variables and instruments (change in that year, 0 otherwise). Year instruments come from the year-by-year models, as in 08 (Z_2022-Z_2024).
-foreach t in 2022 2023 2024 {
-	gen double d_`t'   = `d'    * (year == `t')
-	gen double zln_`t' = zln_yr * (year == `t')
-}
-local d_nonpooled "d_2022 d_2023 d_2024"
-local z_nonpooled "zln_2022 zln_2023 zln_2024"
-
-
-** Last year's change in log funding and instrument. In 2021 both are 0 by construction (no change from itself), so 2022's lag is 0.
-replace `d'        = 0 if year == `base'
-replace `z_pooled' = 0 if year == `base'
-bysort prog_id (year): gen double d_lag = `d'[_n-1]        if year == year[_n-1] + 1
-bysort prog_id (year): gen double z_lag = `z_pooled'[_n-1] if year == year[_n-1] + 1
-
-** Pre-trend check (section E): average instrument over 2022-2024, one value per program
-bysort prog_id: egen double zbar = mean(cond(inrange(year, 2022, 2024), `z_pooled', .))
 
 ********************************************************************************
 * 							Helper programs for the tables					   *
@@ -175,6 +129,92 @@ foreach v of local outcomes {
 global NOUT = `j'
 
 ********************************************************************************
+* 		Loop over the two versions of funding: log and per child			   *
+********************************************************************************
+
+foreach unit in log pc {
+preserve
+
+********************************************************************************
+* 						Treatment, instrument and outcome				       *
+********************************************************************************
+
+if "`unit'" == "log" {
+	** Treatment: change in log state funding since 2021 = ln(funding this year) - ln(funding in 2021). F0_act = actual 2021 funding (from 08). Exactly 0 in 2021.
+	gen double dlnfund = ln(total_fund) - ln(F0_act)
+
+	** Instrument: change in log funding due to the formula change = ln F1(X0) - ln F0(X0), both formulas at 2021 characteristics (from 08)
+	**   Pooled model (one formula for 2022-2024): F1_X0_pool
+	gen double zln = ln(F1_X0_pool) - ln(F0_X0)
+	**   Year-by-year models (a formula for each year): F1_X0
+	gen double zln_yr = ln(F1_X0) - ln(F0_X0)
+	**   Averaged annual instrument: average of the three year-by-year predictions, ln F_t(X0) for t = 2022-2024 (each from its own model), minus ln F0(X0). One value per program, the same in every year.
+	bysort prog_id: egen double lnF1_bar = mean(cond(inrange(year, 2022, 2024), ln(F1_X0), .))
+	gen double zln_avg = lnF1_bar - ln(F0_X0)
+
+	** Table labels and file suffix
+	local sfx     ""
+	local lab_d   "\(\Delta\) log state funding"
+	local lab_z   "Predicted change in log funding"
+	local head_fs "Change in log state funding since 2021"
+}
+
+if "`unit'" == "pc" {
+	** Treatment: change in state funding per child in care in 2021 since 2021, in thousands of dollars = (funding this year - funding in 2021) / children in care in 2021 / 1,000. Exactly 0 in 2021.
+	** total_fund_pc0 and F0_act_pc0 = actual funding this year and in 2021, each divided by 2021 children in care (from 08). Variable names are kept from the log version so the code below is unchanged.
+	gen double dlnfund = (total_fund_pc0 - F0_act_pc0) / 1000
+
+	** Instrument: change in funding per child due to the formula change = [F1(X0) - F0(X0)] / children in care in 2021 / 1,000, both formulas at 2021 characteristics (from 08)
+	**   Pooled model (one formula for 2022-2024): F1_X0_pool_pc0
+	gen double zln = (F1_X0_pool_pc0 - F0_X0_pc0) / 1000
+	**   Year-by-year models (a formula for each year): F1_X0_pc0
+	gen double zln_yr = (F1_X0_pc0 - F0_X0_pc0) / 1000
+	**   Averaged annual instrument: average of the three year-by-year predictions per child, minus the old-formula prediction per child. One value per program, the same in every year.
+	bysort prog_id: egen double F1_bar_pc0 = mean(cond(inrange(year, 2022, 2024), F1_X0_pc0, .))
+	gen double zln_avg = (F1_bar_pc0 - F0_X0_pc0) / 1000
+
+	** Table labels and file suffix
+	local sfx     "_pc"
+	local lab_d   "\(\Delta\) state funding per child (thousands of dollars)"
+	local lab_z   "Predicted change in funding per child (thousands of dollars)"
+	local head_fs "Change in state funding per child since 2021 (thousands of dollars)"
+}
+
+local d        "dlnfund"
+local z_pooled "zln"
+local z_avg    "zln_avg"
+
+** Outcomes: change since 2021, to match the treatment and instrument
+** With mlos_log = 1, median length of stay is logged first, so dy_mlos_total = ln(mlos_total) - ln(mlos_total in 2021)
+foreach v of local outcomes {
+	local yv "`v'"
+	if `mlos_log' & "`v'" == "mlos_total" {
+		gen double ln_mlos_total = ln(mlos_total)
+		local yv "ln_mlos_total"
+	}
+	bysort prog_id: egen double y0_`v' = max(cond(year == `base', `yv', .))
+	gen double dy_`v' = `yv' - y0_`v'
+}
+
+** Year-specific endogenous variables and instruments (change in that year, 0 otherwise). Year instruments come from the year-by-year models, as in 08 (Z_2022-Z_2024).
+foreach t in 2022 2023 2024 {
+	gen double d_`t'   = `d'    * (year == `t')
+	gen double zln_`t' = zln_yr * (year == `t')
+}
+local d_nonpooled "d_2022 d_2023 d_2024"
+local z_nonpooled "zln_2022 zln_2023 zln_2024"
+
+
+** Last year's change in log funding per child and instrument. In 2021 both are 0 by construction (no change from itself), so 2022's lag is 0.
+replace `d'        = 0 if year == `base'
+replace `z_pooled' = 0 if year == `base'
+bysort prog_id (year): gen double d_lag = `d'[_n-1]        if year == year[_n-1] + 1
+bysort prog_id (year): gen double z_lag = `z_pooled'[_n-1] if year == year[_n-1] + 1
+
+** Pre-trend check (section E): average instrument over 2022-2024, one value per program
+bysort prog_id: egen double zbar = mean(cond(inrange(year, 2022, 2024), `z_pooled', .))
+
+********************************************************************************
 * 								Run iv regressions						       *
 ********************************************************************************
 
@@ -188,7 +228,7 @@ foreach v of local outcomes {
 	capture drop esamp_pool esamp_avg esamp_iv3 esamp_yr esamp_lag
 
 	***** Pooled: all three years together (one endogenous, one instrument)
-	** Assumes a log point of funding has the same effect in every year. Just-identified.
+	** Assumes a unit of funding has the same effect in every year. Just-identified.
 	** Report: the Kleibergen-Paap rk Wald F (cluster-robust first-stage F) and the Anderson-Rubin test; both are in the ivreghdfe output.
 	ivreghdfe dy_`v' (`d' = `z_pooled') `controls' if `samp', absorb(`fe') cluster(prog_id) first
 	gen esamp_pool = e(sample)
@@ -361,9 +401,9 @@ foreach v of local outcomes {
 	}
 }
 
-file open tab using "$analysisoutput/tables/iv_all_outcomes.tex", write replace
+file open tab using "$analysisoutput/tables/iv_all_outcomes`sfx'.tex", write replace
 file write tab "\begin{table}[htbp]" _n "\centering" _n
-file write tab "\label{tab:iv_all_outcomes}" _n
+file write tab "\label{tab:iv_all_outcomes`sfx'}" _n
 file write tab "\begin{tabular}{l*{$NOUT}{c}}" _n "\toprule" _n
 ** Dependent variables as a header across all columns; each column is one outcome
 file write tab " & \multicolumn{$NOUT}{c}{Change since 2021 in:} \\" _n
@@ -380,35 +420,35 @@ forvalues j = 1/$NOUT {
 }
 file write tab "`r1' \\" _n "`r2' \\" _n "`r3' \\" _n "\midrule" _n
 
-texrow tab "\(\Delta\) log state funding" s1_b $NOUT
+texrow tab "`lab_d'" s1_b $NOUT
 texrow tab "" s1_se $NOUT
 texrow tab "R\textsuperscript{2}" s1_r2 $NOUT
 texrow tab "Observations" s1_n $NOUT
 file write tab "\addlinespace" _n
 
 file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel B: OLS + program and year fixed effects}} \\" _n "\midrule" _n
-texrow tab "\(\Delta\) log state funding" s2_b $NOUT
+texrow tab "`lab_d'" s2_b $NOUT
 texrow tab "" s2_se $NOUT
 texrow tab "R\textsuperscript{2}" s2_r2 $NOUT
 texrow tab "Observations" s2_n $NOUT
 file write tab "\addlinespace" _n
 
 file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel C: Pooled instrument + year fixed effects + controls}} \\" _n "\midrule" _n
-texrow tab "\(\Delta\) log state funding" s3_b $NOUT
+texrow tab "`lab_d'" s3_b $NOUT
 texrow tab "" s3_se $NOUT
 texrow tab "First-stage F-statistic" s3_f $NOUT
 texrow tab "Observations" s3_n $NOUT
 file write tab "\addlinespace" _n
 
 file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel D: Averaged annual instrument + year fixed effects + controls}} \\" _n "\midrule" _n
-texrow tab "\(\Delta\) log state funding" s4_b $NOUT
+texrow tab "`lab_d'" s4_b $NOUT
 texrow tab "" s4_se $NOUT
 texrow tab "First-stage F-statistic" s4_f $NOUT
 texrow tab "Observations" s4_n $NOUT
 file write tab "\addlinespace" _n
 
 file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel E: Annual instrument + year fixed effects + controls}} \\" _n "\midrule" _n
-texrow tab "\(\Delta\) log state funding" s5_b $NOUT
+texrow tab "`lab_d'" s5_b $NOUT
 texrow tab "" s5_se $NOUT
 texrow tab "First-stage F-statistic" s5_f $NOUT
 texrow tab "Observations" s5_n $NOUT
@@ -420,12 +460,12 @@ file close tab
 * 				Table 2: First stages of the three IV specs				   *
 ********************************************************************************
 
-file open tab using "$analysisoutput/tables/iv_first_stage.tex", write replace
+file open tab using "$analysisoutput/tables/iv_first_stage`sfx'.tex", write replace
 file write tab "\begin{table}[htbp]" _n "\centering" _n
-file write tab "\label{tab:iv_first_stage}" _n
+file write tab "\label{tab:iv_first_stage`sfx'}" _n
 file write tab "\begin{tabular}{l*{$NOUT}{c}}" _n "\toprule" _n
 ** Dependent variable as a header across all columns; the columns are the samples for each outcome
-file write tab " & \multicolumn{$NOUT}{c}{Change in log state funding since 2021} \\" _n
+file write tab " & \multicolumn{$NOUT}{c}{`head_fs'} \\" _n
 file write tab "\cmidrule(lr){2-`=$NOUT+1'}" _n
 
 ** Outcome names on two lines, then Panel A's label on the same row as the column numbers (as in Table 1)
@@ -439,7 +479,7 @@ forvalues j = 1/$NOUT {
 }
 file write tab "`r1' \\" _n "`r2' \\" _n "`r3' \\" _n "\midrule" _n
 
-texrow tab "Predicted change in log funding" fsA_b $NOUT
+texrow tab "`lab_z'" fsA_b $NOUT
 texrow tab "" fsA_se $NOUT
 texrow tab "F-statistic on instrument" fsA_f $NOUT
 texrow tab "R\textsuperscript{2}" fsA_r2 $NOUT
@@ -447,7 +487,7 @@ texrow tab "Observations" fsA_n $NOUT
 file write tab "\addlinespace" _n
 
 file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel B: Averaged annual instrument + year fixed effects + controls}} \\" _n "\midrule" _n
-texrow tab "Predicted change in log funding" fsM_b $NOUT
+texrow tab "`lab_z'" fsM_b $NOUT
 texrow tab "" fsM_se $NOUT
 texrow tab "F-statistic on instrument" fsM_f $NOUT
 texrow tab "R\textsuperscript{2}" fsM_r2 $NOUT
@@ -456,7 +496,7 @@ file write tab "\addlinespace" _n
 
 file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel C: Annual instrument + year fixed effects + controls}} \\" _n "\midrule" _n
 foreach t in 2022 2023 2024 {
-	texrow tab "Predicted change in log funding \(\times\) `t'" fsB_b`t'_ $NOUT
+	texrow tab "`lab_z' \(\times\) `t'" fsB_b`t'_ $NOUT
 	texrow tab "" fsB_se`t'_ $NOUT
 }
 texrow tab "F-statistic on instruments (joint)" fsB_f $NOUT
@@ -467,6 +507,9 @@ texrow tab "Observations" fsB_n $NOUT
 
 file write tab "\bottomrule" _n "\end{tabular}" _n "\end{table}" _n
 file close tab
+
+restore
+}
 
 ********************************************************************************
 * 		Table 3: Year-specific and lagged effects (export commented out)	   *
@@ -484,7 +527,7 @@ texhead tab "Outcome:"
 
 file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel A. Separate effect each year}} \\" _n
 foreach t in 2022 2023 2024 {
-	texrow tab "Change in log state funding \(\times\) `t'" yr_b`t'_ $NOUT
+	texrow tab "Change in log state funding per child \(\times\) `t'" yr_b`t'_ $NOUT
 	texrow tab "" yr_se`t'_ $NOUT
 }
 texrow tab "Average of the three years" yr_avg_b $NOUT
@@ -494,9 +537,9 @@ texrow tab "Observations" yr_n $NOUT
 file write tab "\midrule" _n
 
 file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel B. Current and last year's funding}} \\" _n
-texrow tab "Change in log state funding, current year" lag_b0_ $NOUT
+texrow tab "Change in log state funding per child, current year" lag_b0_ $NOUT
 texrow tab "" lag_se0_ $NOUT
-texrow tab "Change in log state funding, last year" lag_b1_ $NOUT
+texrow tab "Change in log state funding per child, last year" lag_b1_ $NOUT
 texrow tab "" lag_se1_ $NOUT
 texrow tab "Sum of current and last year" lag_sum_b $NOUT
 texrow tab "" lag_sum_se $NOUT

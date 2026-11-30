@@ -1,0 +1,46 @@
+\begin{table}[htbp]
+\centering
+\label{tab:iv_all_outcomes_pc}
+\begin{tabular}{l*{3}{c}}
+\toprule
+ & \multicolumn{3}{c}{Change since 2021 in:} \\
+\cmidrule(lr){2-4}
+ & Log median length & Placement & Permanency \\
+ & of stay & stability & within 12 months \\
+\textit{Panel A: OLS + controls} & (1) & (2) & (3) \\
+\midrule
+\(\Delta\) state funding per child (\textdollar 1,000s) & -0.070\textsuperscript{*} & 0.114 & 1.727 \\
+ & (0.036) & (0.140) & (1.989) \\
+R\textsuperscript{2} & 0.169 & 0.089 & 0.118 \\
+Observations & 123 & 114 & 107 \\
+\addlinespace
+\multicolumn{4}{l}{\textit{Panel B: OLS + program and year fixed effects}} \\
+\midrule
+\(\Delta\) state funding per child (\textdollar 1,000s) & -0.121 & 0.319 & 3.802\textsuperscript{**} \\
+ & (0.083) & (0.574) & (1.592) \\
+R\textsuperscript{2} & 0.645 & 0.557 & 0.813 \\
+Observations & 123 & 114 & 104 \\
+\addlinespace
+\multicolumn{4}{l}{\textit{Panel C: Pooled instrument + year fixed effects + controls}} \\
+\midrule
+\(\Delta\) state funding per child (\textdollar 1,000s) & 1.177 & 1.547 & -77.519 \\
+ & (4.187) & (2.348) & (866.910) \\
+First-stage F-statistic & 0.07 & 0.25 & 0.01 \\
+Observations & 123 & 114 & 107 \\
+\addlinespace
+\multicolumn{4}{l}{\textit{Panel D: Averaged annual instrument + year fixed effects + controls}} \\
+\midrule
+\(\Delta\) state funding per child (\textdollar 1,000s) & -0.039 & -0.274 & -5.551 \\
+ & (0.091) & (0.643) & (6.082) \\
+First-stage F-statistic & 16.83 & 4.90 & 4.18 \\
+Observations & 129 & 114 & 107 \\
+\addlinespace
+\multicolumn{4}{l}{\textit{Panel E: Annual instrument + year fixed effects + controls}} \\
+\midrule
+\(\Delta\) state funding per child (\textdollar 1,000s) & -0.096 & 0.209 & -4.192 \\
+ & (0.098) & (0.541) & (4.719) \\
+First-stage F-statistic & 12.82 & 6.58 & 3.41 \\
+Observations & 128 & 114 & 107 \\
+\bottomrule
+\end{tabular}
+\end{table}
