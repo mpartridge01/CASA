@@ -20,9 +20,9 @@ runglobals
 *******************************************************************************
 
 
-use "$onedrive/data/clean_data/funding_ccwip.dta", clear
+use "$onedrive/data/clean_data/program_pop_fund_ccwip_990.dta", clear
 
-
+keep if has_program
 
 ******************************************************************************
 ********** Creating the table ***********
@@ -70,9 +70,7 @@ esttab, cells("mean(fmt(`dec')) sd(fmt(`dec')) count(fmt(%9.0fc)) min(fmt(`dec')
 drop if mi(program_name)
 
 local vars     "baseline_pc supp_pc tot_fund_pc mlos_total place_stability permanence_12m"
-local outfile  "$onedrive/tables/summary_stats_byperiod_v2.tex"
-local title    "Summary Statistics by Period"
-local tablabel "tab:sumstats_period"
+local outfile  "$analysisoutput/tables/summary_stats_byperiod_v2.tex"
 local dec      2
 
 label var baseline_pc "Baseline funding per child"
@@ -83,13 +81,10 @@ label var place_stability "Placement stability"
 label var permanence_12m "Permanence within 12 months"
 
 
-
-local notes "Notes: Means with standard deviations in parentheses. Foster care data from California Child Welfare Indicators Project, managed by University of California at Berkeley and the California Department of Social Services. Supplemental funding data scraped from Judicial Council Reports required under the California Budget Act of 2022. Baseline funding data scraped from the Family and Juvenile Law Advisory Committee reports to the Judicial Council. The unit of observation is at the county x year level. Per child refers to per child in foster care. Restricted to only the counties that have CASA programs."
-
 ** Store stats for each period **
 eststo clear
-eststo pre:  estpost summarize `vars' if inrange(year, 2017, 2021)
-count if inrange(year, 2017, 2021)
+eststo pre:  estpost summarize `vars' if inrange(year, 2018, 2021)
+count if inrange(year, 2018, 2021)
 estadd scalar nobs = r(N) : pre
 
 eststo post: estpost summarize `vars' if inrange(year, 2022, 2024)
@@ -99,22 +94,52 @@ estadd scalar nobs = r(N) : post
 ** Table **
 esttab pre post using "`outfile'", replace                                   ///
     cells(mean(fmt(`dec')) sd(par fmt(`dec')))                               ///
-    mtitles("2017--2021" "2022--2024")                                       ///
+    mtitles("2018--2021" "2022--2024")                                       ///
     collabels(none) label nonumber noobs booktabs                            ///
     stats(nobs, labels("Observations") fmt(%9.0fc))                         ///
     prehead("\begin{table}[htbp]\centering" "\begin{threeparttable}"         ///
-            "\caption{`title'}\label{`tablabel'}"                            ///
             "\begin{tabular}{lcc}" "\toprule")                               ///
     postfoot("\bottomrule" "\end{tabular}"                                   ///
-             "\begin{tablenotes}[flushleft]\footnotesize"                    ///
-             "\item `notes'" "\end{tablenotes}"                              ///
              "\end{threeparttable}" "\end{table}")
 
 ** Check in Results window **
 esttab pre post, cells(mean(fmt(`dec')) sd(par fmt(`dec')))                  ///
-    mtitles("2017-2021" "2022-2024") collabels(none)                         ///
+    mtitles("2018-2021" "2022-2024") collabels(none)                         ///
     label nonumber noobs stats(nobs, labels("Observations") fmt(%9.0fc))
 
 
+*************************** FUNDING BY PERIOD ************************************
+* Create funding by period table for presentation
 
+** Funding in thousands of dollars for the table
+gen double baseline_k = baseline_sum / 1000
+gen double supp_k     = ca_casa_supplemental / 1000
+label var baseline_k "Baseline funding (\textdollar 1,000s)"
+label var supp_k     "Supplemental funding (\textdollar 1,000s)"
+
+local fvars    "baseline_k supp_k"
+local outfile2 "$analysisoutput/tables/funding_byperiod_pres.tex"
+
+** Store stats for each period **
+eststo clear
+eststo pre:  estpost summarize `fvars' if inrange(year, 2018, 2021)
+eststo post: estpost summarize `fvars' if inrange(year, 2022, 2024)
+
+** Table: rows = funding type, columns = mean, min, max, N for each period **
+esttab pre post using "`outfile2'", replace                                  ///
+    cells("mean(fmt(%9.1fc)) min(fmt(%9.1fc)) max(fmt(%9.1fc)) count(fmt(%9.0fc))") ///
+    collabels("Mean" "Min" "Max" "N")                                        ///
+    mgroups("2018--2021" "2022--2024", pattern(1 1)                          ///
+            prefix(\multicolumn{@span}{c}{) suffix(}) span                   ///
+            erepeat(\cmidrule(lr){@span}))                                   ///
+    label nomtitle nonumber noobs booktabs                                   ///
+    prehead("\begin{table}[htbp]\centering" "\begin{threeparttable}"         ///
+            "\begin{tabular}{l*{8}{c}}" "\toprule")                          ///
+    postfoot("\bottomrule" "\end{tabular}"                                   ///
+             "\end{threeparttable}" "\end{table}")
+
+** Check in Results window **
+esttab pre post, cells("mean(fmt(%9.1fc)) min(fmt(%9.1fc)) max(fmt(%9.1fc)) count(fmt(%9.0fc))") ///
+    collabels("Mean" "Min" "Max" "N") mtitles("2018-2021" "2022-2024")      ///
+    label nonumber noobs
 
