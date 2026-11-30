@@ -20,6 +20,10 @@ runglobals
 * import data (made in 08_predictions.do)
 use "$onedrive/data/clean_data/instr_reg.dta", clear
 
+* merge in control variables data
+merge m:1 program_name using "$cleandata/program_controls.dta", assert(match) nogen
+
+
 local base 2021                    // pre-period year
 local mlos_log 0                   // 1 = median length of stay in logs, 0 = in levels (updates the outcome and the table labels)
 
@@ -76,9 +80,14 @@ gen double dlnfund = ln(total_fund) - ln(F0_act)
 gen double zln = ln(F1_X0_pool) - ln(F0_X0)
 **   Year-by-year models (a formula for each year): F1_X0
 gen double zln_yr = ln(F1_X0) - ln(F0_X0)
+**   Averaged annual instrument: average of the three year-by-year predictions, ln F_t(X0) for t = 2022-2024 (each from its own model), minus ln F0(X0). One value per program, the same in every year.
+**   The year-specific smearing factors from 08 average to a constant shift in logs, absorbed by the year fixed effects.
+bysort prog_id: egen double lnF1_bar = mean(cond(inrange(year, 2022, 2024), ln(F1_X0), .))
+gen double zln_avg = lnF1_bar - ln(F0_X0)
 
 local d        "dlnfund"
 local z_pooled "zln"
+local z_avg    "zln_avg"
 
 ** Outcomes: change since 2021, to match the treatment and instrument
 ** With mlos_log = 1, median length of stay is logged first, so dy_mlos_total = ln(mlos_total) - ln(mlos_total in 2021)
@@ -99,6 +108,7 @@ foreach t in 2022 2023 2024 {
 }
 local d_nonpooled "d_2022 d_2023 d_2024"
 local z_nonpooled "zln_2022 zln_2023 zln_2024"
+
 
 ** Last year's change in log funding and instrument. In 2021 both are 0 by construction (no change from itself), so 2022's lag is 0.
 replace `d'        = 0 if year == `base'
@@ -168,16 +178,19 @@ global NOUT = `j'
 * 								Run iv regressions						       *
 ********************************************************************************
 
+* set control variables for regressions
+local controls "pct_black20 pct_hisp20 medinc20 pct_pov20 viol_arr_pc drug_arr_pc"
+
 local j = 0
 foreach v of local outcomes {
 	local ++j
 	display as text _n "==================== `v' ===================="
-	capture drop esamp_pool esamp_iv3 esamp_yr esamp_lag
+	capture drop esamp_pool esamp_avg esamp_iv3 esamp_yr esamp_lag
 
 	***** Pooled: all three years together (one endogenous, one instrument)
 	** Assumes a log point of funding has the same effect in every year. Just-identified.
 	** Report: the Kleibergen-Paap rk Wald F (cluster-robust first-stage F) and the Anderson-Rubin test; both are in the ivreghdfe output.
-	ivreghdfe dy_`v' (`d' = `z_pooled') `ctrl' if `samp', absorb(`fe') cluster(prog_id) first
+	ivreghdfe dy_`v' (`d' = `z_pooled') `controls' if `samp', absorb(`fe') cluster(prog_id) first
 	gen esamp_pool = e(sample)
 	cellfmt `=_b[`d']' `=_se[`d']' `=e(df_r)'
 	global R_`v'_b3  "`r(b)'"
@@ -189,7 +202,7 @@ foreach v of local outcomes {
 	global R_`v'_yfe3 "Yes"
 
 	* First stage by hand, with cluster-robust F (Panel A of the first-stage table)
-	reghdfe `d' `z_pooled' `ctrl' if esamp_pool, absorb(`fe') cluster(prog_id)
+	reghdfe `d' `z_pooled' `controls' if esamp_pool, absorb(`fe') cluster(prog_id)
 	cellfmt `=_b[`z_pooled']' `=_se[`z_pooled']' `=e(df_r)'
 	global R_fsA_b`j'  "`r(b)'"
 	global R_fsA_se`j' "`r(se)'"
@@ -197,18 +210,10 @@ foreach v of local outcomes {
 	global R_fsA_n`j'  = strtrim(string(e(N),  "%9.0fc"))
 	testparm `z_pooled'
 	global R_fsA_f`j' = strtrim(string(r(F), "%9.2f"))
-	global R_fsA_pfe`j' "No"
-	global R_fsA_yfe`j' "Yes"
-
-	* Effective F and its benchmark (Panel A): weakivtest runs after ivreg2, so rerun the same IV on the same sample with the year effects as dummies
-	ivreg2 dy_`v' (`d' = `z_pooled') `fe_iv' `ctrl' if esamp_pool, cluster(prog_id)
-	weakivtest
-	global R_fsA_feff`j' = strtrim(string(r(F_eff),     "%9.2f"))
-	global R_fsA_cv`j'   = strtrim(string(r(c_TSLS_10), "%9.2f"))
 
 	***** OLS (no instrument), on the same sample as the pooled IV
 	* (1) No fixed effects
-	reg dy_`v' `d' `ctrl' if esamp_pool, cluster(prog_id)
+	reg dy_`v' `d' `controls' if esamp_pool, cluster(prog_id)
 	cellfmt `=_b[`d']' `=_se[`d']' `=e(df_r)'
 	global R_`v'_b1  "`r(b)'"
 	global R_`v'_se1 "`r(se)'"
@@ -219,7 +224,7 @@ foreach v of local outcomes {
 	global R_`v'_yfe1 "No"
 
 	* (2) Program and year fixed effects
-	reghdfe dy_`v' `d' `ctrl' if esamp_pool, absorb(prog_id year) cluster(prog_id)
+	reghdfe dy_`v' `d' if esamp_pool, absorb(prog_id year) cluster(prog_id)
 	cellfmt `=_b[`d']' `=_se[`d']' `=e(df_r)'
 	global R_`v'_b2  "`r(b)'"
 	global R_`v'_se2 "`r(se)'"
@@ -229,10 +234,10 @@ foreach v of local outcomes {
 	global R_`v'_pfe2 "Yes"
 	global R_`v'_yfe2 "Yes"
 
-	***** Pooled effect, three instruments (one endogenous, overidentified)
-	** Same single effect as above, identified from each year's instrument. Hansen J (in the output) tests whether the three years point to the same effect.
-	ivreghdfe dy_`v' (`d' = `z_nonpooled') `ctrl' if `samp', absorb(`fe') cluster(prog_id) first
-	gen esamp_iv3 = e(sample)
+	***** Averaged annual instrument (one endogenous, one instrument)
+	** The three year-by-year predictions averaged into one instrument per program. Just-identified, like the pooled spec.
+	ivreghdfe dy_`v' (`d' = `z_avg') `controls' if `samp', absorb(`fe') cluster(prog_id) first
+	gen esamp_avg = e(sample)
 	cellfmt `=_b[`d']' `=_se[`d']' `=e(df_r)'
 	global R_`v'_b4  "`r(b)'"
 	global R_`v'_se4 "`r(se)'"
@@ -242,8 +247,31 @@ foreach v of local outcomes {
 	global R_`v'_pfe4 "No"
 	global R_`v'_yfe4 "Yes"
 
-	* First stage on this spec's sample (Panel B of the first-stage table)
-	reghdfe `d' `z_nonpooled' `ctrl' if esamp_iv3, absorb(`fe') cluster(prog_id)
+	* First stage by hand, with cluster-robust F (Panel B of the first-stage table)
+	reghdfe `d' `z_avg' `controls' if esamp_avg, absorb(`fe') cluster(prog_id)
+	cellfmt `=_b[`z_avg']' `=_se[`z_avg']' `=e(df_r)'
+	global R_fsM_b`j'  "`r(b)'"
+	global R_fsM_se`j' "`r(se)'"
+	global R_fsM_r2`j' = strtrim(string(e(r2), "%9.3f"))
+	global R_fsM_n`j'  = strtrim(string(e(N),  "%9.0fc"))
+	testparm `z_avg'
+	global R_fsM_f`j' = strtrim(string(r(F), "%9.2f"))
+
+	***** Pooled effect, three instruments (one endogenous, overidentified)
+	** Same single effect as above, identified from each year's instrument. Hansen J (in the output) tests whether the three years point to the same effect.
+	ivreghdfe dy_`v' (`d' = `z_nonpooled') `controls' if `samp', absorb(`fe') cluster(prog_id) first
+	gen esamp_iv3 = e(sample)
+	cellfmt `=_b[`d']' `=_se[`d']' `=e(df_r)'
+	global R_`v'_b5  "`r(b)'"
+	global R_`v'_se5 "`r(se)'"
+	global R_`v'_f5  = strtrim(string(e(widstat), "%9.2f"))
+	global R_`v'_r25 = strtrim(string(e(r2),      "%9.3f"))
+	global R_`v'_n5  = strtrim(string(e(N),       "%9.0fc"))
+	global R_`v'_pfe5 "No"
+	global R_`v'_yfe5 "Yes"
+
+	* First stage on this spec's sample (Panel C of the first-stage table)
+	reghdfe `d' `z_nonpooled' `controls' if esamp_iv3, absorb(`fe') cluster(prog_id)
 	foreach t in 2022 2023 2024 {
 		cellfmt `=_b[zln_`t']' `=_se[zln_`t']' `=e(df_r)'
 		global R_fsB_b`t'_`j'  "`r(b)'"
@@ -253,11 +281,9 @@ foreach v of local outcomes {
 	global R_fsB_n`j'  = strtrim(string(e(N),  "%9.0fc"))
 	testparm `z_nonpooled'
 	global R_fsB_f`j' = strtrim(string(r(F), "%9.2f"))
-	global R_fsB_pfe`j' "No"
-	global R_fsB_yfe`j' "Yes"
 
-	* Effective F and its benchmark (Panel B): with three instruments the critical value depends on the data, so weakivtest computes it
-	ivreg2 dy_`v' (`d' = `z_nonpooled') `fe_iv' `ctrl' if esamp_iv3, cluster(prog_id)
+	* Effective F and its benchmark (Panel C): with three instruments the critical value depends on the data, so weakivtest computes it
+	ivreg2 dy_`v' (`d' = `z_nonpooled') `fe_iv' `controls' if esamp_iv3, cluster(prog_id)
 	weakivtest
 	global R_fsB_feff`j' = strtrim(string(r(F_eff),     "%9.2f"))
 	global R_fsB_cv`j'   = strtrim(string(r(c_TSLS_10), "%9.2f"))
@@ -265,7 +291,7 @@ foreach v of local outcomes {
 	***** By year: each year's funding gets its own instrument (three endogenous, three instruments)
 	** Lets the effect differ by year. Each first stage only uses one year of data, so check the Sanderson-Windmeijer F for EACH endogenous variable (in the first-stage output), not just the joint F.
 	** Funding is persistent across years, so the 2023 and 2024 effects partly pick up earlier years' money. More of a check than what we should be doing
-	ivreghdfe dy_`v' (`d_nonpooled' = `z_nonpooled') `ctrl' if `samp', absorb(`fe') cluster(prog_id) first
+	ivreghdfe dy_`v' (`d_nonpooled' = `z_nonpooled') `controls' if `samp', absorb(`fe') cluster(prog_id) first
 	foreach t in 2022 2023 2024 {
 		cellfmt `=_b[d_`t']' `=_se[d_`t']' `=e(df_r)'
 		global R_yr_b`t'_`j'  "`r(b)'"
@@ -281,7 +307,7 @@ foreach v of local outcomes {
 	* The three first stages by hand, each with a cluster-robust joint F
 	local fl ""
 	foreach t in 2022 2023 2024 {
-		reghdfe d_`t' `z_nonpooled' `ctrl' if esamp_yr, absorb(`fe') cluster(prog_id)
+		reghdfe d_`t' `z_nonpooled' `controls' if esamp_yr, absorb(`fe') cluster(prog_id)
 		testparm `z_nonpooled'
 		local fl = "`fl'" + cond("`fl'" == "", "", ", ") + strtrim(string(r(F), "%9.2f"))
 	}
@@ -290,7 +316,7 @@ foreach v of local outcomes {
 	***** Current and last year's funding (two endogenous, two instruments)
 	** Does money take a year to show up in outcomes? The sum is the cumulative effect of a log point of funding kept for two years. Dahl does something like this in Table 5. Maybe it makes sense in our setting?
 	** Only 2023-2024 have a nonzero lag, so this first stage will be weaker.
-	ivreghdfe dy_`v' (`d' d_lag = `z_pooled' z_lag) `ctrl' if `samp', absorb(`fe') cluster(prog_id) first
+	ivreghdfe dy_`v' (`d' d_lag = `z_pooled' z_lag) `controls' if `samp', absorb(`fe') cluster(prog_id) first
 	cellfmt `=_b[`d']' `=_se[`d']' `=e(df_r)'
 	global R_lag_b0_`j'  "`r(b)'"
 	global R_lag_se0_`j' "`r(se)'"
@@ -305,17 +331,17 @@ foreach v of local outcomes {
 	global R_lag_sum_se`j' "`r(se)'"
 
 	* The two first stages by hand
-	reghdfe `d'  `z_pooled' z_lag `ctrl' if esamp_lag, absorb(`fe') cluster(prog_id)
+	reghdfe `d'  `z_pooled' z_lag `controls' if esamp_lag, absorb(`fe') cluster(prog_id)
 	testparm `z_pooled' z_lag
 	local f0 = strtrim(string(r(F), "%9.2f"))
-	reghdfe d_lag `z_pooled' z_lag `ctrl' if esamp_lag, absorb(`fe') cluster(prog_id)
+	reghdfe d_lag `z_pooled' z_lag `controls' if esamp_lag, absorb(`fe') cluster(prog_id)
 	testparm `z_pooled' z_lag
 	local f1 = strtrim(string(r(F), "%9.2f"))
 	global R_lag_f`j' "`f0', `f1'"
 
 	***** Pre-trend check (placebo): before the money arrived, the instrument shouldn't predict changes in the outcome
 	** Changes from 2021 in 2018-2020 regressed on the program's (future) instrument. Coefficients should be near 0.
-	reghdfe dy_`v' c.zbar#i.year if has_program & inrange(year, 2018, 2020), absorb(`fe') cluster(prog_id)
+	reghdfe dy_`v' c.zbar#i.year `controls' if has_program & inrange(year, 2018, 2020), absorb(`fe') cluster(prog_id)
 }
 
 ********************************************************************************
@@ -324,11 +350,11 @@ foreach v of local outcomes {
 ********************************************************************************
 
 ** Rearrange the stored results so each specification is a row block and each outcome is a column: R_s<spec>_<stat><outcome column>
-** Specs: 1 = OLS no FE, 2 = OLS program + year FE, 3 = IV pooled instrument, 4 = IV annual instrument
+** Specs: 1 = OLS no FE, 2 = OLS program + year FE, 3 = IV pooled instrument, 4 = IV averaged annual instrument, 5 = IV annual instrument
 local j = 0
 foreach v of local outcomes {
 	local ++j
-	forvalues s = 1/4 {
+	forvalues s = 1/5 {
 		foreach k in b se f r2 n {
 			global R_s`s'_`k'`j' "${R_`v'_`k'`s'}"
 		}
@@ -346,7 +372,7 @@ file write tab "\cmidrule(lr){2-`=$NOUT+1'}" _n
 ** Outcome names on two lines, then Panel A's label on the same row as the column numbers (as in Clemens, Hoxie & Veuger Table 5)
 local r1 ""
 local r2 ""
-local r3 "\textit{Panel A: OLS}"
+local r3 "\textit{Panel A: OLS + controls}"
 forvalues j = 1/$NOUT {
 	local r1 "`r1' & ${H1_`j'}"
 	local r2 "`r2' & ${H2_`j'}"
@@ -367,26 +393,31 @@ texrow tab "R\textsuperscript{2}" s2_r2 $NOUT
 texrow tab "Observations" s2_n $NOUT
 file write tab "\addlinespace" _n
 
-file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel C: Pooled instrument + year fixed effects}} \\" _n "\midrule" _n
+file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel C: Pooled instrument + year fixed effects + controls}} \\" _n "\midrule" _n
 texrow tab "\(\Delta\) log state funding" s3_b $NOUT
 texrow tab "" s3_se $NOUT
 texrow tab "First-stage F-statistic" s3_f $NOUT
-texrow tab "R\textsuperscript{2}" s3_r2 $NOUT
 texrow tab "Observations" s3_n $NOUT
 file write tab "\addlinespace" _n
 
-file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel D: Annual instrument + year fixed effects}} \\" _n "\midrule" _n
+file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel D: Averaged annual instrument + year fixed effects + controls}} \\" _n "\midrule" _n
 texrow tab "\(\Delta\) log state funding" s4_b $NOUT
 texrow tab "" s4_se $NOUT
 texrow tab "First-stage F-statistic" s4_f $NOUT
-texrow tab "R\textsuperscript{2}" s4_r2 $NOUT
 texrow tab "Observations" s4_n $NOUT
+file write tab "\addlinespace" _n
+
+file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel E: Annual instrument + year fixed effects + controls}} \\" _n "\midrule" _n
+texrow tab "\(\Delta\) log state funding" s5_b $NOUT
+texrow tab "" s5_se $NOUT
+texrow tab "First-stage F-statistic" s5_f $NOUT
+texrow tab "Observations" s5_n $NOUT
 
 file write tab "\bottomrule" _n "\end{tabular}" _n "\end{table}" _n
 file close tab
 
 ********************************************************************************
-* 				Table 2: First stages of the two IV specs					   *
+* 				Table 2: First stages of the three IV specs				   *
 ********************************************************************************
 
 file open tab using "$analysisoutput/tables/iv_first_stage.tex", write replace
@@ -396,21 +427,34 @@ file write tab "\begin{tabular}{l*{$NOUT}{c}}" _n "\toprule" _n
 ** Dependent variable as a header across all columns; the columns are the samples for each outcome
 file write tab " & \multicolumn{$NOUT}{c}{Change in log state funding since 2021} \\" _n
 file write tab "\cmidrule(lr){2-`=$NOUT+1'}" _n
-texhead tab "Sample:"
 
-file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel A. Pooled instrument}} \\" _n
+** Outcome names on two lines, then Panel A's label on the same row as the column numbers (as in Table 1)
+local r1 ""
+local r2 ""
+local r3 "\textit{Panel A: Pooled instrument + year fixed effects + controls}"
+forvalues j = 1/$NOUT {
+	local r1 "`r1' & ${H1_`j'}"
+	local r2 "`r2' & ${H2_`j'}"
+	local r3 "`r3' & (`j')"
+}
+file write tab "`r1' \\" _n "`r2' \\" _n "`r3' \\" _n "\midrule" _n
+
 texrow tab "Predicted change in log funding" fsA_b $NOUT
 texrow tab "" fsA_se $NOUT
 texrow tab "F-statistic on instrument" fsA_f $NOUT
-texrow tab "Effective F-statistic" fsA_feff $NOUT
-texrow tab "Critical value (\(\tau\) = 10\%)" fsA_cv $NOUT
 texrow tab "R\textsuperscript{2}" fsA_r2 $NOUT
-texrow tab "Program fixed effects" fsA_pfe $NOUT
-texrow tab "Year fixed effects" fsA_yfe $NOUT
 texrow tab "Observations" fsA_n $NOUT
-file write tab "\midrule" _n
+file write tab "\addlinespace" _n
 
-file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel B. Annual instrument}} \\" _n
+file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel B: Averaged annual instrument + year fixed effects + controls}} \\" _n "\midrule" _n
+texrow tab "Predicted change in log funding" fsM_b $NOUT
+texrow tab "" fsM_se $NOUT
+texrow tab "F-statistic on instrument" fsM_f $NOUT
+texrow tab "R\textsuperscript{2}" fsM_r2 $NOUT
+texrow tab "Observations" fsM_n $NOUT
+file write tab "\addlinespace" _n
+
+file write tab "\multicolumn{`=$NOUT+1'}{l}{\textit{Panel C: Annual instrument + year fixed effects + controls}} \\" _n "\midrule" _n
 foreach t in 2022 2023 2024 {
 	texrow tab "Predicted change in log funding \(\times\) `t'" fsB_b`t'_ $NOUT
 	texrow tab "" fsB_se`t'_ $NOUT
@@ -419,8 +463,6 @@ texrow tab "F-statistic on instruments (joint)" fsB_f $NOUT
 texrow tab "Effective F-statistic" fsB_feff $NOUT
 texrow tab "Critical value (\(\tau\) = 10\%)" fsB_cv $NOUT
 texrow tab "R\textsuperscript{2}" fsB_r2 $NOUT
-texrow tab "Program fixed effects" fsB_pfe $NOUT
-texrow tab "Year fixed effects" fsB_yfe $NOUT
 texrow tab "Observations" fsB_n $NOUT
 
 file write tab "\bottomrule" _n "\end{tabular}" _n "\end{table}" _n
