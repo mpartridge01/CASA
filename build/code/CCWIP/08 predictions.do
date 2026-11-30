@@ -43,8 +43,8 @@ gen ln_fund_pc = ln(fund_pc)
 // 			LOCALS 
 *******************************************************************************
 local base 2021
-foreach y in ln_fund ln_fund_pc {
-local y "`y'"
+
+local y "ln_fund"
 local x1 "ln_pop in_care entries i.tier case_closures_total child_srv_casa  n_counties emp_count rev_invest exp_salaries i.casa_type *_lag1 jc_tier_2013"
 
 local x2 "i.tier child_srv_casa children_in_foster_care ln_pop entries in_care case_closures_total exits_total in_care_rates_total pop2020 n_counties emp_count rev_fundraising rev_invest exp_salaries exp_mgmt i.casa_type *_lag1 jc_tier_2013"
@@ -203,11 +203,10 @@ foreach t in 2022 2023 2024 {
 ********************************************************************************
 ** Out-of-sample R2 of each elastic net prediction of log state funding (each program predicted by a model fit on the other folds)
 
-if "`y'" == "ln_fund" local tabtitle "Out-of-sample R\textsuperscript{2}: log funding"
-else if "`y'" == "ln_fund" local tabtitle "Out-of-sample R\textsuperscript{2}: log funding per child in care"
+local tabtitle "Out-of-sample R\textsuperscript{2}: log funding"
 
 
-file open tab using "$analysisoutput/tables/pred_r2_`y'.tex", write replace
+file open tab using "$analysisoutput/tables/pred_r2_ln_fund.tex", write replace
 file write tab "\begin{table}[htbp]" _n "\centering" _n
 file write tab "\caption{`tabtitle'}" _n
 file write tab "\label{tab:pred_r2}" _n
@@ -226,20 +225,15 @@ file write tab "\bottomrule" _n "\end{tabular}" _n "\end{table}" _n
 file close tab
  
 
-}
-/*	
-********************************************************************************
-// 			CREATE INSTRUMENT 
-********************************************************************************
-** Treatment: Change in funds from before supplemental funding to after. Each will be the difference between funding in 2021 and the supp year.
-gen D_fund = (total_fund - F0_act)
 
-** Instrument: change in funding due to the change in the formula. ie: F_1(X_0) - F_0(X_0)
-gen Z_pool = (F1_X0_pool - F0_X0)
-gen Z = (F1_X0 - F0_X0)
+	
+********************************************************************************
+// 			Making vars into per child levels
+********************************************************************************
 
-foreach t in 2022 2023 2024 {
-	gen Z_`t' = Z * (year == `t')
+foreach v in total_fund F0_act F1_X0_pool F0_X0 F1_X0 {
+	gen `v'_pc = `v' / in_care
 }
-*/
+
+
 save "$onedrive/data/clean_data/instr_reg.dta", replace 
