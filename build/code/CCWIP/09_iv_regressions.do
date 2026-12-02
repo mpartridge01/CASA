@@ -175,9 +175,9 @@ if "`unit'" == "pc" {
 
 	** Table labels and file suffix
 	local sfx     "_pc"
-	local lab_d   "\(\Delta\) state funding per child (thousands of dollars)"
-	local lab_z   "Predicted change in funding per child (thousands of dollars)"
-	local head_fs "Change in state funding per child since 2021 (thousands of dollars)"
+	local lab_d   "\(\Delta\) state funding per child (\textdollar 1,000s)"
+	local lab_z   "Predicted change in funding per child (\textdollar 1,000s)"
+	local head_fs "Change in state funding per child since 2021 (\textdollar 1,000s)"
 }
 
 local d        "dlnfund"
